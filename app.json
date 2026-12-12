@@ -2,7 +2,7 @@
   "expo": {
     "name": "Muscle Kitty",
     "slug": "muscle-kitty",
-    "version": "1.0.6",
+    "version": "4.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "musclekitty",
@@ -20,7 +20,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "6"
+      "buildNumber": "7"
     },
     "android": {
       "package": "com.zachyam.musclekitty",

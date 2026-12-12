@@ -22,6 +22,30 @@
             </SchemaInfo>
           </value>
         </entry>
+        <entry key="proxyd">
+          <value>
+            <SchemaInfo>
+              <option name="generatedName" value="Mesh Proxy Schema" />
+              <option name="name" value="proxyd" />
+              <option name="relativePathToSchema" value="http://snweb.test.netflix.net/files/MeshRoot.json" />
+              <option name="schemaVersion" value="JSON Schema 7" />
+              <option name="patterns">
+                <list>
+                  <Item>
+                    <option name="pattern" value="true" />
+                    <option name="path" value="/etc/proxyd/input.yaml" />
+                    <option name="mappingKind" value="Pattern" />
+                  </Item>
+                  <Item>
+                    <option name="pattern" value="true" />
+                    <option name="path" value="/etc/proxyd/overlays/*.yaml" />
+                    <option name="mappingKind" value="Pattern" />
+                  </Item>
+                </list>
+              </option>
+            </SchemaInfo>
+          </value>
+        </entry>
         <entry key="rocket">
           <value>
             <SchemaInfo>

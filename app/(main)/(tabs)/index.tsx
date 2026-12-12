@@ -12,46 +12,86 @@ import { UserContext } from '@/utils/context/UserContext';
 import { ProfileService } from '@/app/service/profile/ProfileService';
 import { Dimensions } from 'react-native';
 import CoinIcon from '@/components/CoinIcon'
-import { useLocalSearchParams } from 'expo-router';
 import { KITTY_GIFS } from '@/app/service/onboarding/OnboardingService';
 
 function WorkoutPlansScreen() {
   const { user } = useContext(UserContext);
-  const [workouts, setWorkouts] = useState<Workout[]>([]);
-  const [workoutLogs, setWorkoutLogs] = useState<WorkoutLog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const userId = user?.id;
+  const [planList, setPlanList] = useState<{ userId: string; workouts: Workout[] }>();
+  const [planErrorFor, setPlanErrorFor] = useState<string>();
+  const [logDates, setLogDates] = useState<{ userId: string; logs: { date: string }[] }>();
+  const [history, setHistory] = useState<{
+    userId: string;
+    planId: string;
+    logs: WorkoutLog[] | null;
+  }>();
   const [showExplanation, setShowExplanation] = useState(false);
-  const [totalCoins, setTotalCoins] = useState(user?.coins || 0);
+  const totalCoins = user?.coins || 0;
   const [showWorkoutPlans, setShowWorkoutPlans] = useState(false);
-  const [selectedWorkout, setSelectedWorkout] = useState<string | null>(null);
-  const [workoutHistory, setWorkoutHistory] = useState<WorkoutLog[]>([]);
+  const [selectedWorkoutId, setSelectedWorkout] = useState<string | null>(null);
+  const currentPlanList = planList?.userId === userId ? planList : undefined;
+  const workouts = currentPlanList?.workouts ?? [];
+  const selectedWorkout = workouts.find(workout => workout.id === selectedWorkoutId);
+  const planId = selectedWorkout?.id;
+  const currentHistory = history?.userId === userId && history?.planId === planId ? history : undefined;
+  const workoutHistory = currentHistory?.logs ?? [];
   const [isDayTime, setIsDayTime] = useState(true);
   const textFadeAnim = useRef(new Animated.Value(1)).current; // For text fade animation
   const kittySwayAnim = useRef(new Animated.Value(0)).current; // For kitty swaying animation
   const workoutPanelAnim = useRef(new Animated.Value(0)).current; // For workout panel slide-up animation
   const screenHeight = Dimensions.get('window').height;
-  const { selectedWorkoutId } = useLocalSearchParams<{ selectedWorkoutId?: string }>();
 
-  // Load workouts when the screen comes into focus or user changes
   useFocusEffect(
     useCallback(() => {
-      console.log('WorkoutPlansScreen - useFocusEffect triggered');
-      loadWorkouts();
-      loadWorkoutLogs();
       getCurrentTime();
       checkWorkoutInProgress();
-      
-      // Update coins when screen comes into focus
-      if (user) {
-        console.log("user triggered in workout plans screen", user);
-        setTotalCoins(user.coins || 0);
-      }
-      
-      // Also restart animation when screen is focused
       startHorizontalAnimation();
-    }, [user?.id, user?.coins]) // Reload when user changes or coins update
+    }, [userId])
   );
-  
+
+  // Refresh on return from creating or editing a plan, or finishing a workout.
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+
+      let active = true;
+      setPlanErrorFor(undefined);
+      WorkoutService.getFormattedWorkouts(userId)
+        .then(workouts => {
+          if (active) setPlanList({ userId, workouts });
+        })
+        .catch(error => {
+          console.error('Error loading workout plans:', error);
+          if (active) setPlanErrorFor(userId);
+        });
+      WorkoutService.getWorkoutLogDates(userId)
+        .then(logs => {
+          if (active) setLogDates({ userId, logs });
+        })
+        .catch(error => console.error('Error loading workout dates:', error));
+
+      return () => { active = false; };
+    }, [userId])
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId || !planId || !showWorkoutPlans) return;
+
+      let active = true;
+      WorkoutService.getFormattedWorkoutHistory(userId, planId)
+        .then(logs => {
+          if (active) setHistory({ userId, planId, logs });
+        })
+        .catch(error => {
+          console.error('Error loading workout history:', error);
+          if (active) setHistory({ userId, planId, logs: null });
+        });
+
+      return () => { active = false; };
+    }, [userId, planId, showWorkoutPlans])
+  );
+
   // Function to check for workout in progress and prompt user
   const checkWorkoutInProgress = async () => {
     try {
@@ -106,62 +146,13 @@ function WorkoutPlansScreen() {
   }
   
 
-  const loadWorkouts = async () => {
-    setLoading(true);
-    if (user?.id) {
-      // Get only workouts for the current user
-      const savedWorkouts = await WorkoutService.getFormattedWorkouts(user.id);
-      setWorkouts(savedWorkouts);
-    }
-    setLoading(false);
-  };
-  
-  const loadWorkoutLogs = async () => {
-    if (user?.id) {
-      try {
-        // Get workout logs from storage
-        const logs = await WorkoutService.getFormattedWorkoutLogs(user.id);
-        
-        // Debug log IDs
-        if (logs.length > 0) {
-          console.log('WorkoutPlansScreen: Workout log IDs:', 
-            logs.slice(0, 5).map(log => `${log.id} (${log.workoutName})`).join(', '));
-        }
-        
-        setWorkoutLogs(logs);
-        
-        // Reset selection when logs are reloaded
-        setSelectedWorkout(null);
-        setWorkoutHistory([]);
-        
-        console.log(`Loaded ${logs.length} workout logs for user ${user.id}`);
-      } catch (error) {
-        console.error('Error loading workout logs:', error);
-      }
-    }
-  };
-
   const handleCreateWorkout = () => {
     router.push('/workout/create');
   };
 
   const handleSelectWorkout = (workout: Workout) => {
-    // If already selected, deselect it - removed this logic to support the new UI flow
-    // Now we'll use the back button to return to the list
-    console.log('in handleSelectWorkout', workout.id)
-    // Select the workout
+    setHistory(undefined);
     setSelectedWorkout(workout.id);
-    
-    // Find logs for this workout
-    const filteredLogs = workoutLogs.filter(log => log.workoutId === workout.id);
-    
-    // Sort by date (newest first)
-    filteredLogs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    
-    console.log(`Found ${filteredLogs.length} logs for workout ${workout.name} (ID: ${workout.id})`);
-    
-    // Update workout history
-    setWorkoutHistory(filteredLogs);
   };
 
   const handleEditWorkout = (workoutId: string) => {
@@ -188,7 +179,6 @@ function WorkoutPlansScreen() {
       // If we're closing the panel, reset once animation is done
       if (!isOpening) {
         setSelectedWorkout(null);
-        setWorkoutHistory([]);
       }
     });
   };
@@ -213,6 +203,7 @@ function WorkoutPlansScreen() {
     });
   };
 
+  const workoutLogs = logDates?.userId === userId ? logDates?.logs ?? [] : [];
   const streak = ProfileService.calculateStreak(workoutLogs);
   const kittyHealth = ProfileService.calculateKittyHealth(workoutLogs);
   
@@ -435,7 +426,13 @@ function WorkoutPlansScreen() {
               </View>
             
             {/* Workout Plans */}
-            {workouts.length === 0 && !loading ? (
+            {userId && !currentPlanList ? (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyText}>
+                  {planErrorFor === userId ? 'Could not load workout plans' : 'Loading workout plans…'}
+                </Text>
+              </View>
+            ) : workouts.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <Text style={styles.emptyEmoji}>🏋️</Text>
                 <Text style={styles.emptyText}>No workout plans yet!</Text>
@@ -492,7 +489,7 @@ function WorkoutPlansScreen() {
                     
                     {/* Workout Details */}
                     {(() => {
-                      const workout = workouts.find(w => w.id === selectedWorkout);
+                      const workout = selectedWorkout;
                       if (!workout) return null;
                       
                       return (
@@ -557,8 +554,14 @@ function WorkoutPlansScreen() {
                       
                       {workoutHistory.length === 0 ? (
                         <View style={styles.emptyHistoryContainer}>
-                          <Text style={styles.emptyHistoryText}>No workout logs yet</Text>
-                          <Text style={styles.emptyHistorySubtext}>Complete this workout to see your history</Text>
+                          <Text style={styles.emptyHistoryText}>
+                            {!currentHistory ? 'Loading workout history…'
+                              : currentHistory.logs === null ? 'Could not load workout history'
+                              : 'No workout logs yet'}
+                          </Text>
+                          {currentHistory?.logs && (
+                            <Text style={styles.emptyHistorySubtext}>Complete this workout to see your history</Text>
+                          )}
                         </View>
                       ) : (
                         <FlatList

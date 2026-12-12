@@ -1,6 +1,33 @@
 import { supabase } from '@/supabase/supabase';
 import { WorkoutLog } from '@/types';
 
+export const getWorkoutLogDates = async (userId: string) => {
+  const { data, error } = await supabase
+    .from('workout_logs')
+    .select('date_completed')
+    .eq('user_id', userId)
+    .order('date_completed', { ascending: false });
+
+  if (error) throw error;
+  return (data ?? []).map(log => ({ date: log.date_completed }));
+};
+
+export const getWorkoutLogsWithExercises = async (userId: string, workoutPlanId: string) => {
+  const { data, error } = await supabase
+    .from('workout_logs')
+    .select(`
+      id, workout_plan_id, user_id, date_completed,
+      plan:workout_plans(name),
+      exercises:exercise_logs(workout_exercise_id, sets_completed, exercise:workout_exercises(id, name))
+    `)
+    .eq('user_id', userId)
+    .eq('workout_plan_id', workoutPlanId)
+    .order('date_completed', { ascending: false });
+
+  if (error) throw error;
+  return data ?? [];
+};
+
 export const createWorkoutLog = async (
   workoutPlanId: string, 
   userId: string,

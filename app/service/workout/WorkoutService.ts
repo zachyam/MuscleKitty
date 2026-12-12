@@ -298,24 +298,20 @@ export class WorkoutService {
   // High-level workout operations with formatting
   static async getFormattedWorkouts(userId?: string): Promise<Workout[]> {
     if (!userId) return [];
-    
-    try {
-      // Get all workout plans for this user
-      const plans = await this.getWorkoutPlans(userId);
-      
-      // For each plan, get the exercises and format them
-      const workouts = await Promise.all(
-        plans.map(async (plan) => {
-          const exercises = await this.getWorkoutExercises(plan.id);
-          return this.formatWorkoutFromSupabase(plan, exercises);
-        })
-      );
-      
-      return workouts;
-    } catch (error) {
-      console.error('Error getting formatted workouts from Supabase:', error);
-      return [];
-    }
+
+    const plans = await WorkoutPlanRepository.getWorkoutPlansWithExercises(userId);
+    return Promise.all(plans.map(plan =>
+      this.formatWorkoutFromSupabase(plan, plan.workout_exercises)
+    ));
+  }
+
+  static async getWorkoutLogDates(userId: string) {
+    return WorkoutLogRepository.getWorkoutLogDates(userId);
+  }
+
+  static async getFormattedWorkoutHistory(userId: string, workoutPlanId: string): Promise<WorkoutLog[]> {
+    const logs = await WorkoutLogRepository.getWorkoutLogsWithExercises(userId, workoutPlanId);
+    return Promise.all(logs.map(log => this.formatWorkoutLogFromSupabase(log)));
   }
 
   static async getFormattedWorkoutById(id: string): Promise<Workout | null> {

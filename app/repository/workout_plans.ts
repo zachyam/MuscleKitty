@@ -16,6 +16,18 @@ export const getWorkoutPlans = async (userId: string): Promise<WorkoutPlan[]> =>
   return data || [];
 };
 
+export const getWorkoutPlansWithExercises = async (userId: string) => {
+  const { data, error } = await supabase
+    .from('workout_plans')
+    .select('id, user_id, name, created_at, workout_exercises(id, name, num_target_sets)')
+    .eq('user_id', userId)
+    .order('updated_at', { ascending: false })
+    .order('order', { ascending: true, referencedTable: 'workout_exercises' });
+
+  if (error) throw error;
+  return data ?? [];
+};
+
 export const getWorkoutPlan = async (planId: string): Promise<WorkoutPlan | null> => {
   // Return null for empty or invalid IDs
   if (!planId || planId === '') {

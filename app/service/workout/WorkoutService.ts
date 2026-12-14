@@ -198,12 +198,16 @@ export class WorkoutService {
   static async getWorkoutLogsWithHistory(
     userId: string,
     workoutPlanId: string,
+    exerciseIds: string[],
     limit = 10
-  ): Promise<{
-    logs: any[],
-    exerciseHistory: { [exerciseId: string]: { date: string, maxWeight: number }[] }
-  }> {
-    return WorkoutLogRepository.getWorkoutLogsWithHistory(userId, workoutPlanId, limit);
+  ) {
+    const { logs, exerciseHistory } = await WorkoutLogRepository.getWorkoutLogsWithHistory(
+      userId, workoutPlanId, limit
+    );
+    const previousExercises = await WorkoutLogRepository.getPreviousExercises(
+      userId, workoutPlanId, exerciseIds, logs, logs.length === limit
+    );
+    return { exerciseHistory, previousExercises };
   }
 
   // Formatting methods for UI display

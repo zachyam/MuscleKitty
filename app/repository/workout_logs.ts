@@ -1,5 +1,5 @@
 import { supabase } from '@/supabase/supabase';
-import { WorkoutLog } from '@/types';
+import { SetLog, WorkoutLog } from '@/types';
 
 export const getWorkoutLogDates = async (userId: string) => {
   const { data, error } = await supabase
@@ -200,6 +200,78 @@ export const deleteWorkoutLog = async (logId: string): Promise<boolean> => {
   return true;
 };
 
+type ExerciseHistoryLog = {
+  date_completed: string;
+  exercises: { workout_exercise_id: string; sets_completed: unknown }[];
+};
+
+type PreviousExercise = { date: string; sets: SetLog[] };
+
+const collectPreviousExercises = (
+  logs: ExerciseHistoryLog[],
+  missing: Set<string>,
+  previousExercises: Record<string, PreviousExercise>
+) => {
+  for (const log of logs) {
+    for (const exercise of log.exercises) {
+      const id = exercise.workout_exercise_id;
+      if (!missing.has(id) || !Array.isArray(exercise.sets_completed)) continue;
+
+      const sets = exercise.sets_completed
+        .filter(set => typeof set?.reps === 'number' && set.reps > 0)
+        .map((set, index) => ({
+          setNumber: index + 1,
+          reps: set.reps,
+          weight: set.weight ?? 0,
+        }));
+      if (sets.length === 0) continue;
+
+      previousExercises[id] = { date: log.date_completed, sets };
+      missing.delete(id);
+    }
+  }
+};
+
+export const getPreviousExercises = async (
+  userId: string,
+  workoutPlanId: string,
+  exerciseIds: string[],
+  recentLogs: ExerciseHistoryLog[],
+  hasOlderLogs: boolean
+) => {
+  const previousExercises: Record<string, PreviousExercise> = {};
+  const missing = new Set(exerciseIds);
+  collectPreviousExercises(recentLogs, missing, previousExercises);
+  if (!hasOlderLogs) return previousExercises;
+
+  // Keep the filter stable across pages, even as exercises are found.
+  const missingIds = Array.from(missing);
+  const pageSize = 50;
+
+  for (let offset = 0; missing.size > 0; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('workout_logs')
+      .select('date_completed, exercises:exercise_logs!inner(workout_exercise_id, sets_completed)')
+      .eq('user_id', userId)
+      .eq('workout_plan_id', workoutPlanId)
+      .in('exercises.workout_exercise_id', missingIds)
+      .order('date_completed', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      console.error('Error fetching previous exercises:', error);
+      break;
+    }
+
+    const page = data ?? [];
+    collectPreviousExercises(page, missing, previousExercises);
+    if (page.length < pageSize) break;
+  }
+
+  return previousExercises;
+};
+
 export const getWorkoutLogsWithHistory = async (
   userId: string, 
   workoutPlanId: string,
@@ -218,6 +290,7 @@ export const getWorkoutLogsWithHistory = async (
       .eq('user_id', userId)
       .eq('workout_plan_id', workoutPlanId)
       .order('date_completed', { ascending: false })
+      .order('id', { ascending: false })
       .limit(limit);
     
     if (logsError) {

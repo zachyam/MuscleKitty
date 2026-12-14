@@ -19,7 +19,7 @@ export default function StartWorkoutScreen() {
   const { id, resumeWorkout } = useLocalSearchParams<{ id: string, resumeWorkout?: string }>();
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [exerciseLogs, setExerciseLogs] = useState<ExerciseLog[]>([]);
-  const [previousWorkoutLog, setPreviousWorkoutLog] = useState<WorkoutLog | null>(null);
+  const [previousExercises, setPreviousExercises] = useState<Record<string, { date: string; sets: SetLog[] }>>({});
   const [exerciseHistory, setExerciseHistory] = useState<{[key: string]: {date: string, maxWeight: number}[]}>({});
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const [tooltipText, setTooltipText] = useState('');
@@ -60,17 +60,33 @@ export default function StartWorkoutScreen() {
     }
   }, [exerciseLogs, workout, user?.id]);
 
+  const userId = user?.id;
+  useEffect(() => {
+    setPreviousExercises({});
+    setExerciseHistory({});
+    if (!userId || !workout || workout.id !== id) return;
+
+    let active = true;
+    WorkoutService.getWorkoutLogsWithHistory(
+      userId,
+      workout.id,
+      workout.exercises.map(exercise => exercise.id)
+    ).then(({ exerciseHistory, previousExercises }) => {
+      if (!active) return;
+      setExerciseHistory(exerciseHistory);
+      setPreviousExercises(previousExercises);
+    }).catch(error => console.error('Error loading exercise history:', error));
+
+    return () => { active = false; };
+  }, [id, userId, workout]);
+
   // Load a workout from scratch
   const loadWorkout = async (workoutId: string) => {
     setLoading(true);
     
     try {
-      // Load workout and user data in parallel
-      const [foundWorkout, userData] = await Promise.all([
-        WorkoutService.getFormattedWorkoutById(workoutId),
-        user?.id ? Promise.resolve(user) : Promise.resolve(null)
-      ]);
-      
+      const foundWorkout = await WorkoutService.getFormattedWorkoutById(workoutId);
+
       if (!foundWorkout) {
         setLoading(false);
         return;
@@ -107,41 +123,7 @@ export default function StartWorkoutScreen() {
         });
       });
       setWeightInputs(initialWeightInputs);
-      
-      // Only load history data if user exists
-      if (userData?.id) {
-        // Use the optimized function that gets everything in a single batch
-        const { logs: workoutLogs, exerciseHistory: historyData } = await WorkoutService.getWorkoutLogsWithHistory(
-          userData.id, 
-          workoutId, 
-          10
-        );
-        
-        if (workoutLogs.length > 0) {
-          // Set the most recent workout log as previous workout
-          const latestLog = workoutLogs[0];
-          const formattedLog: WorkoutLog = {
-            id: latestLog.id,
-            workoutId: latestLog.workout_plan_id,
-            workoutName: 'Previous Workout', // We don't have plan name in this query
-            exercises: latestLog.exercises?.map((exerciseLog: any) => ({
-              exerciseId: exerciseLog.workout_exercise?.id || exerciseLog.workout_exercise_id,
-              exerciseName: exerciseLog.workout_exercise?.name || 'Unknown Exercise',
-              sets: exerciseLog.sets_completed?.map((set: any, index: number) => ({
-                setNumber: index + 1,
-                reps: set.reps || 0,
-                weight: set.weight || 0
-              })) || []
-            })) || [],
-            date: latestLog.date_completed,
-            userId: latestLog.user_id
-          };
-          setPreviousWorkoutLog(formattedLog);
-          
-          // Set the exercise history
-          setExerciseHistory(historyData);
-        }
-      }
+
     } catch (error) {
       console.error('Error loading workout:', error);
     } finally {
@@ -221,45 +203,6 @@ export default function StartWorkoutScreen() {
         console.log('No valid workout in progress found, starting fresh');
         await loadWorkout(workoutId);
         return;
-      }
-      
-      // Load previous workout log and exercise history using optimized function
-      if (user?.id) {
-        try {
-          const { logs: workoutLogs, exerciseHistory: historyData } = await WorkoutService.getWorkoutLogsWithHistory(
-            user.id, 
-            workoutId, 
-            10
-          );
-          
-          if (workoutLogs.length > 0) {
-            // Set the most recent workout log as previous workout
-            const latestLog = workoutLogs[0];
-            const formattedLog: WorkoutLog = {
-              id: latestLog.id,
-              workoutId: latestLog.workout_plan_id,
-              workoutName: 'Previous Workout',
-              exercises: latestLog.exercises?.map((exerciseLog: any) => ({
-                exerciseId: exerciseLog.workout_exercise?.id || exerciseLog.workout_exercise_id,
-                exerciseName: exerciseLog.workout_exercise?.name || 'Unknown Exercise',
-                sets: exerciseLog.sets_completed?.map((set: any, index: number) => ({
-                  setNumber: index + 1,
-                  reps: set.reps || 0,
-                  weight: set.weight || 0
-                })) || []
-              })) || [],
-              date: latestLog.date_completed,
-              userId: latestLog.user_id
-            };
-            setPreviousWorkoutLog(formattedLog);
-          }
-          
-          // Set the exercise history
-          setExerciseHistory(historyData);
-        } catch (e) {
-          console.error('Error loading workout history:', e);
-          // Continue even if history loading fails
-        }
       }
       
       console.log('Successfully loaded workout with progress');
@@ -459,11 +402,7 @@ export default function StartWorkoutScreen() {
     );
   }
   
-  // Function to find the previous exercise log from the last workout
-  const getPreviousExerciseLog = (exerciseId: string): ExerciseLog | undefined => {
-    if (!previousWorkoutLog) return undefined;
-    return previousWorkoutLog.exercises.find(ex => ex.exerciseId === exerciseId);
-  };
+  const previousExercise = previousExercises[currentExercise.id];
 
   const handleCancelWorkout = () => {
     Alert.alert(
@@ -609,18 +548,18 @@ export default function StartWorkoutScreen() {
           </TouchableOpacity>
           
           {/* Previous workout data section */}
-          {previousWorkoutLog && getPreviousExerciseLog(currentExercise.id) && (
+          {previousExercise && (
             <View style={styles.previousWorkoutContainer}>
-              <Text style={styles.previousWorkoutTitle}>Previous Workout</Text>
+              <Text style={styles.previousWorkoutTitle}>Last Completed</Text>
               <Text style={styles.previousWorkoutDate}>
-                {new Date(previousWorkoutLog.date).toLocaleDateString('en-US', {
+                {new Date(previousExercise.date).toLocaleDateString('en-US', {
                   month: 'short',
                   day: 'numeric',
                   year: 'numeric'
                 })}
               </Text>
               
-              {getPreviousExerciseLog(currentExercise.id)?.sets.map((set, index) => (
+              {previousExercise.sets.map((set, index) => (
                 <View key={index} style={styles.previousSetRow}>
                   <Text style={styles.previousSetText}>Set {set.setNumber}</Text>
                   <Text style={styles.previousSetText}>{set.reps} reps</Text>
